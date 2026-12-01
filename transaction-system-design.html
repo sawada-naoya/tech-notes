@@ -155,6 +155,7 @@
       <p class="font-mono text-xs uppercase tracking-[0.2em] text-sky-400 mb-3">Transactions · System Design · 図解版</p>
       <h1 class="text-3xl sm:text-5xl font-bold text-slate-50 leading-tight mb-5">図解Transactions<br><span class="text-slate-400 text-2xl sm:text-3xl">「全部か無か」を、分散した世界でどう守るか</span></h1>
       <p class="text-slate-400 max-w-3xl leading-relaxed">トランザクションと分散トランザクションについてまとめています。</p>
+      <div class="mt-6 rounded-lg border-2 border-amber-500 bg-amber-950/60 p-4 text-sm leading-7 text-amber-100"><p class="font-bold text-amber-300">訂正のお知らせ（2026-12）</p><p>このページの次の記述には誤りがあり、各箇所の直後に訂正を追記しました。元の記述は記録のため残しています。訂正を正としてください。</p><ul class="list-disc pl-5"><li><a class="underline" href="#fix-atomic-update">条件付き UPDATE と Isolation Level（図2-2・Q&amp;A 2か所）</a></li><li><a class="underline" href="#fix-read-write-match">「読んだ値と書く値の一致」の表</a></li><li><a class="underline" href="#fix-undo-record">undo の中身の図（図14-1）</a></li><li><a class="underline" href="#fix-read-view">Read View の判定（概念コード）</a></li></ul></div>
       <div class="mt-6 grid sm:grid-cols-3 gap-3">
         <div class="rounded-xl border border-slate-700 bg-slate-900 p-4"><p class="font-mono text-[11px] text-sky-400 mb-1">この本の主張1</p><p class="text-sm text-slate-300">トランザクションは<b class="text-slate-100">「原子性（全部か無か）」と「分離性（他人が見えない）」の2つの嘘</b>を、アプリに提供する装置。<b class="text-rose-400">嘘の強度は選べる</b>。強い嘘は遅い。</p></div>
         <div class="rounded-xl border border-slate-700 bg-slate-900 p-4"><p class="font-mono text-[11px] text-sky-400 mb-1">この本の主張2</p><p class="text-sm text-slate-300">実務の事故は<b class="text-slate-100">「読んで、考えて、書いた」</b>の隙間で起きる。Lost Update と Write Skew が9割。<b class="text-slate-100">DBの既定設定はこれを防いでいない</b>。</p></div>
@@ -961,6 +962,7 @@ s//   → 相手が遅いと、その間ずっと行ロックを握り続ける�
           <text x="80" y="394" fill="#fbbf24" font-size="10">それでも使う場面はある: 制約で表現できない複雑なルール（「1日3回まで」など）。ただし<tspan font-weight="bold">検知の仕組み（日次の整合チェック）をセットにする</tspan></text>
         </svg>
         <p class="figcap">図2-2 不変条件を守る4手段。設計レビューでは「なぜ①②で済まないのか」を必ず問う。</p>
+<div id="fix-atomic-update" class="my-4 rounded-lg border-2 border-amber-500 bg-amber-950/60 p-4 text-sm leading-7 text-amber-100"><p class="font-bold text-amber-300">訂正（2026-12）: 上の記述には誤りがあります。こちらを正としてください（元の記述は記録のため残しています）</p><p class="mt-1">Lost Update を防げるのは「1文だから」ではなく、後の UPDATE が先の UPDATE の鍵（X ロック）を待ち、解放後の<b>最新の確定した値</b>で式と WHERE を評価し直すから。MySQL 8.4 では REPEATABLE READ でも READ COMMITTED でも同じ結果（後の人は 0 行）。<b>PostgreSQL 18 の Repeatable Read では 0 行ではなくエラー（could not serialize access due to concurrent update、SQLSTATE 40001）</b>になり、トランザクション全体のリトライが要る。つまり「Isolation Level に依存しない」は誤り。また MySQL の影響行数の既定は「値が変わった行」の数（接続に CLIENT_FOUND_ROWS を付けると「一致した行」の数）。この条件付き減算では両者は一致するが、同じ値を書く UPDATE では一致しても 0 になる。</p><p class="mt-1 text-xs text-amber-200/80">根拠: Tech Visualized の Research（MySQL 8.4.13 / PostgreSQL 18.3 の実機検証と mysql-8.4.13 のソース）。<a class="underline" href="https://www.postgresql.org/docs/18/transaction-iso.html">PostgreSQL 18: Transaction Isolation</a>、<a class="underline" href="https://dev.mysql.com/doc/c-api/8.4/en/mysql-affected-rows.html">MySQL 8.4: mysql_affected_rows()</a></p></div>
       </div>
 
       <div class="step arch">
@@ -1912,6 +1914,7 @@ i// ============ ④ Serializable + リトライ ============
           <details><summary>Q. 「在庫が1個の商品に、1000人が同時に購入ボタンを押しました。どう設計しますか」（超頻出）</summary>
           <div class="ans">段階的に答えるのが正解。<br>
           <b>ステップ1（正しさ）:</b> 「まず <span class="k">UPDATE items SET stock = stock - 1 WHERE id = ? AND stock &gt;= 1</span> の1文にします。影響行数が0なら在庫切れとして扱う。これで Isolation Level に依存せず Lost Update を防げます」<br>
+          <span class="block my-2 rounded border border-amber-500 bg-amber-950/60 px-3 py-2 text-amber-100"><b class="text-amber-300">訂正（2026-12）:</b> 「Isolation Level に依存せず」は誤り。PostgreSQL の Repeatable Read では、この UPDATE は 0 行ではなくエラー（40001）になり、全体のリトライが要る。詳しくは<a class="underline" href="#fix-atomic-update">図2-2 の下の訂正</a>。</span>
           <b>ステップ2（性能の限界を自分から言う）:</b> 「ただしこれは<b>同じ行への直列化</b>なので、1行あたり秒間数百〜数千更新が上限です。1000人程度なら数秒で捌けますが、10万人なら詰まります」<br>
           <b>ステップ3（スケール解）:</b> 「その規模なら、①<b>キューで直列化</b>して先着N件だけをDBに通す（残りは即座に売り切れ応答）②<b>Redis で在庫の前段カウンタ</b>を持ち、DECR で弾いてからDBへ ③<b>在庫を N 行に分割</b>。<b class="text-emerald-400">①か②を推します。理由は、DBの1行を守るより手前で落とす方が全体の安定性が高いから</b>」<br>
           <b>ステップ4（整合性の担保）:</b> 「Redis を使う場合は、Redis とDBがズレるので<b>DB側にも制約（stock &gt;= 0 の CHECK）を残し、定期的に突合</b>します。Redis は『大量のリクエストを削るフィルタ』であって、正しさの源泉ではない」</div></details>
@@ -2525,6 +2528,7 @@ i//  (c) アプリ側で SERIALIZABLE + リトライ</div>
           ただし<b class="text-rose-400">RC は『危険な箇所はアプリが明示的に守る』という前提のレベル</b>です。既定のまま read-modify-write を書けば Lost Update が起きます。<b>『既定＝安全』ではなく『既定＝最小限』</b>と理解しています」</div></details>
           <details><summary>Q. 「Read Committed のシステムで、確実に正しく在庫を減らすには？」</summary>
           <div class="ans">「3択で、上から検討します。<b>①<span class="k">UPDATE items SET stock = stock - 1 WHERE id = ? AND stock &gt;= 1</span></b>——1文で完結するので Isolation Level に依存せず正しい。影響行数0で在庫切れ判定。<br>
+          <span class="block my-2 rounded border border-amber-500 bg-amber-950/60 px-3 py-2 text-amber-100"><b class="text-amber-300">訂正（2026-12）:</b> 「Isolation Level に依存せず」は誤り。PostgreSQL の Repeatable Read では、この UPDATE は 0 行ではなくエラー（40001）になり、全体のリトライが要る。詳しくは<a class="underline" href="#fix-atomic-update">図2-2 の下の訂正</a>。</span>
           <b>②<span class="k">SELECT ... FOR UPDATE</span></b>——複数テーブルを見た複雑な判断が必要な場合。<br>
           <b>③version列の楽観ロック</b>——ユーザーの編集画面を跨ぐ場合。<br>
           <b class="text-emerald-400">レベルを上げる（Serializable）は最後の選択肢</b>です。理由は、リトライ実装が必要になり、競合時のスループットも落ちるため。<b>局所的な問題は局所的に解くのが原則</b>です」</div></details>
@@ -2672,6 +2676,7 @@ i//  (c) アプリ側で SERIALIZABLE + リトライ</div>
             </tbody>
           </table>
         </div>
+<div id="fix-read-write-match" class="my-4 rounded-lg border-2 border-amber-500 bg-amber-950/60 p-4 text-sm leading-7 text-amber-100"><p class="font-bold text-amber-300">訂正（2026-12）: 上の記述には誤りがあります。こちらを正としてください（元の記述は記録のため残しています）</p><p class="mt-1">「MVCC 型は読んだ値と書く値が一致する（違えばエラー）」は DB で違う。エラーにするのは PostgreSQL の Repeatable Read。MySQL InnoDB の REPEATABLE READ では、UPDATE や FOR UPDATE は最新の確定版を読んで黙って進むので、普通の SELECT で読んだ値と一致しないことがある（下の「MySQL RR の直感に反する挙動」の例のとおり。エラーにはならない）。</p><p class="mt-1 text-xs text-amber-200/80">根拠: Tech Visualized の Research（MySQL 8.4.13 / PostgreSQL 18.3 の実機検証と mysql-8.4.13 のソース）。<a class="underline" href="https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html">MySQL 8.4: Consistent Nonlocking Reads</a></p></div>
         <div class="code">i// MySQL RR の直感に反する挙動（面接で使えるネタ）
 i// 初期状態: balance = 1000
 
@@ -3343,6 +3348,7 @@ s//   ・バックオフ無しの即時リトライ → 競合が悪化する（
           <text x="570" y="486" fill="#4ade80" font-size="10">監視: SHOW ENGINE INNODB STATUS の History list length</text>
         </svg>
         <p class="figcap">図14-1 2つの MVCC 実装。PG は「追記して掃除」、MySQL は「上書きして巻き戻し情報を残す」。症状の出方が違う。</p>
+<div id="fix-undo-record" class="my-4 rounded-lg border-2 border-amber-500 bg-amber-950/60 p-4 text-sm leading-7 text-amber-100"><p class="font-bold text-amber-300">訂正（2026-12）: 上の記述には誤りがあります。こちらを正としてください（元の記述は記録のため残しています）</p><p class="mt-1">図の undo の並び（bal=800 (trx 150) → …）は、過去の行全体が undo に入っているように読めるが誤り。InnoDB の undo レコードが持つのは、<b>変えた列の旧値・前の DB_TRX_ID・前の DB_ROLL_PTR・主キー</b>だけ。古い版は、今の行のコピーに undo の旧値を当てて組み立て直す（mysql-8.4.13 の trx_undo_page_report_modify / trx_undo_prev_version_build）。</p><p class="mt-1 text-xs text-amber-200/80">根拠: Tech Visualized の Research（MySQL 8.4.13 / PostgreSQL 18.3 の実機検証と mysql-8.4.13 のソース）。<a class="underline" href="https://github.com/mysql/mysql-server/blob/mysql-8.4.13/storage/innobase/trx/trx0rec.cc">mysql-8.4.13 trx0rec.cc</a></p></div>
       </div>
 
       <div class="step inner">
@@ -3373,6 +3379,7 @@ i//   max_trx_id: 次に割り当てられる Tx ID
 i//   → 行の DB_TRX_ID がこの範囲のどこにあるかで可視性を判定し、
 i//      見えない場合は DB_ROLL_PTR で undo を辿って古い版を再構築する</div>
       </div>
+<div id="fix-read-view" class="my-4 rounded-lg border-2 border-amber-500 bg-amber-950/60 p-4 text-sm leading-7 text-amber-100"><p class="font-bold text-amber-300">訂正（2026-12）: 上の記述には誤りがあります。こちらを正としてください（元の記述は記録のため残しています）</p><p class="mt-1">Read View の判定にはもう1つ、作成元（自分、m_creator_trx_id）がある。判定の最初に「自分が書いた版か」を調べる（下限未満か自分なら見える → 上限以上なら見えない → 作業中の一覧にいれば見えない → 残りは見える）。トランザクションは書き込みを始めたときに ID を受け取るので、自分の ID が上限を超えていても自分の変更は見える。ソースの名前は m_up_limit_id が下限、m_low_limit_id が上限で、名前と向きが逆なので注意（上の min_trx_id / max_trx_id はソースの名前ではない）。</p><p class="mt-1 text-xs text-amber-200/80">根拠: Tech Visualized の Research（MySQL 8.4.13 / PostgreSQL 18.3 の実機検証と mysql-8.4.13 のソース）。<a class="underline" href="https://github.com/mysql/mysql-server/blob/mysql-8.4.13/storage/innobase/include/read0types.h">mysql-8.4.13 read0types.h</a></p></div>
 
       <div class="step arch">
         <p class="step-h">⑤ 実際のシステム構成でどう効いてくるか — 運用の急所</p>
